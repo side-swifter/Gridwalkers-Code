@@ -13,6 +13,6 @@ extern Drive chassis;
 inline pros::Motor st1Intake(-7);
 inline pros::Motor st2Intake(-4);
 inline ez::Piston hood('A');
-inline pros::Optical lwColorsort(19);
+inline pros::Optical colorsort(19);
 // inline pros::Motor intake(1);
-// inline pros::adi::DigitalIn limit_switch('A');
+// inline pros::adi::DigitalIn limit_switch('A')

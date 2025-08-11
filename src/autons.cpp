@@ -373,6 +373,12 @@ void measure_offsets() {
   if (chassis.odom_tracker_front != nullptr) chassis.odom_tracker_front->distance_to_center_set(f_offset);
 }
 
-// . . .
-// Make your own autonomous functions here!
-// . . .
+
+// Autonomous routine to print optical sensor hue value to the screen
+void print_optical_hue_auton() {
+  for (int i = 0; i < 100; ++i) { // Print 100 times, adjust as needed
+    double hue = colorsort.get_hue();
+    ez::screen_print("Optical Hue: " + std::to_string(hue), 1);
+    pros::delay(50);
+  }
+}

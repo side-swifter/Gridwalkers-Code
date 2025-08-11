@@ -1,6 +1,8 @@
 #include "main.h"
 #include "subsystems.hpp"
 
+uint32_t reverseIntakeUntil = 0;
+
 /////
 // For installation, upgrading, documentations, and tutorials, check out our website!
 // https://ez-robotics.github.io/EZ-Template/
@@ -59,6 +61,7 @@ void initialize() {
 
   // Autonomous Selector using LLEMU
   ez::as::auton_selector.autons_add({
+      {"checks hues and prints them", print_optical_hue_auton},
       {"Drive\n\nDrive forward and come back", drive_example},
       {"Turn\n\nTurn 3 times.", turn_example},
       {"Drive and Turn\n\nDrive forward, turn, come back", drive_and_turn},
@@ -175,6 +178,28 @@ void ez_screen_task() {
           screen_print_tracker(chassis.odom_tracker_back, "b", 6);
           screen_print_tracker(chassis.odom_tracker_front, "f", 7);
         }
+
+        // If we're on the second blank page, print color sensor info
+        if (ez::as::page_blank_is_on(1)) {
+          double hue = colorsort.get_hue();
+          int proximity = colorsort.get_proximity();
+          std::string color = "none";
+          bool seesRed = (hue >= 0 && hue <= 30) || (hue >= 330 && hue <= 360);
+          if (seesRed) {
+            color = "red";
+          } else if (hue >= 200 && hue <= 250) {
+            color = "blue";
+          }
+          double distance = (proximity); // Map proximity to inches
+          ez::screen_print("Optical Color: " + color + "\nHue: " + util::to_string_with_precision(hue) + "\nDistance: " + util::to_string_with_precision(distance) + " in", 2);
+          // Use max proximity value (60) for detection
+          if (seesRed && proximity >= 60) {
+            ez::screen_print("LETS COLOR SORT", 3);
+            st2Intake.move_velocity(-200);  // Reverse intake if red detected and proximity is at least 60
+          } else {
+            ez::screen_print("", 3); // Clear line if not red or proximity not high enough
+          }
+        }
       }
     }
 
@@ -227,6 +252,29 @@ void ez_template_extras() {
   }
 }
 
+// Color sorting thread for driver control
+pros::Task* colorSortTask = nullptr;
+pros::Mutex intakeMutex;
+bool colorSortActive = false;
+uint32_t colorSortStartTime = 0;
+void color_sorting_driver() {
+    while (master.get_digital(pros::E_CONTROLLER_DIGITAL_R2)) {
+        double hue = colorsort.get_hue();
+        bool seesRed = (hue >= 0 && hue <= 30) || (hue >= 330 && hue <= 360);
+        // Run intake forward
+        st1Intake.move_velocity(200);
+        if (seesRed) {
+            st2Intake.move_velocity(-200); // Reverse only while button is held and red is detected
+        } else {
+            st2Intake.move_velocity(200);
+        }
+        pros::delay(20);
+    }
+    // Stop intake motors when R2 is released
+    st1Intake.move_velocity(0);
+    st2Intake.move_velocity(0);
+}
+
 /**
  * Runs the operator control code. This function will be started in its own task
  * with the default priority and stack size whenever the robot is enabled via
@@ -254,24 +302,42 @@ void opcontrol() {
     // chassis.opcontrol_arcade_flipped(ez::SPLIT);    // Flipped split arcade
     // chassis.opcontrol_arcade_flipped(ez::SINGLE);   // Flipped single arcade
     // Sorter control with X button takes priority
-    if (master.get_digital(pros::E_CONTROLLER_DIGITAL_X)) {
-      // When X is pressed: Motor 4 forward, Motor 7 reverse
-      st1Intake.move_velocity(200);   // Port 4 forward
-      st2Intake.move_velocity(-200); // Port 7 reverse
-    } else {
-      // Intake control with R1/R2
-      if (master.get_digital(DIGITAL_L1)) {
-        st1Intake.move_velocity(200);
-        st2Intake.move_velocity(200);
-      } 
-      else if (master.get_digital(DIGITAL_L2)) {
-        st1Intake.move_velocity(-200);
-        st2Intake.move_velocity(-200);
-      } 
-      else {
-        st1Intake.move_velocity(0);
-        st2Intake.move_velocity(0);
+
+    // Start color sorting thread on R2 press
+    if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R2)) {
+      if (!colorSortTask) {
+        colorSortTask = new pros::Task(color_sorting_driver);
       }
+    }
+    // If color sorting thread is running, skip normal intake control
+    if (colorSortTask && master.get_digital(pros::E_CONTROLLER_DIGITAL_R2)) {
+      // Thread handles all intake logic during R2
+    } else {
+      if (intakeMutex.take(20)) {
+        if (master.get_digital(pros::E_CONTROLLER_DIGITAL_X)) {
+          st1Intake.move_velocity(200);
+          st2Intake.move_velocity(-200);
+        } else {
+          if (master.get_digital(DIGITAL_L1)) {
+            st1Intake.move_velocity(200);
+            st2Intake.move_velocity(200);
+          } 
+          else if (master.get_digital(DIGITAL_L2)) {
+            st1Intake.move_velocity(-200);
+            st2Intake.move_velocity(-200);
+          } 
+          else {
+            st1Intake.move_velocity(0);
+            st2Intake.move_velocity(0);
+          }
+        }
+        intakeMutex.give();
+      }
+    }
+    // Clean up thread when R2 is released
+    if (colorSortTask && !master.get_digital(pros::E_CONTROLLER_DIGITAL_R2)) {
+      delete colorSortTask;
+      colorSortTask = nullptr;
     }
 
     hood.button_toggle(master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_R1)); // Toggle piston on R1 press
