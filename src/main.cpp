@@ -160,53 +160,39 @@ void screen_print_tracker(ez::tracking_wheel *tracker, std::string name, int lin
  */
 void ez_screen_task() {
   while (true) {
-    // Only run this when not connected to a competition switch
-    if (!pros::competition::is_connected()) {
-      // Blank page for odom debugging
-      if (chassis.odom_enabled() && !chassis.pid_tuner_enabled()) {
-        // If we're on the first blank page...
-        if (ez::as::page_blank_is_on(0)) {
-          // Display X, Y, and Theta
-          ez::screen_print("x: " + util::to_string_with_precision(chassis.odom_x_get()) +
-                               "\ny: " + util::to_string_with_precision(chassis.odom_y_get()) +
-                               "\na: " + util::to_string_with_precision(chassis.odom_theta_get()),
-                           1);  // Don't override the top Page line
+    // Always run color sorting and print odom/color info, even when connected to a competition switch
+    if (chassis.odom_enabled() && !chassis.pid_tuner_enabled() && ez::as::page_blank_is_on(0)) {
+      // Display X, Y, and Theta
+      ez::screen_print("x: " + util::to_string_with_precision(chassis.odom_x_get()) +
+                           "\ny: " + util::to_string_with_precision(chassis.odom_y_get()) +
+                           "\na: " + util::to_string_with_precision(chassis.odom_theta_get()),
+                       1);  // Don't override the top Page line
 
-          // Display all trackers that are being used
-          screen_print_tracker(chassis.odom_tracker_left, "l", 4);
-          screen_print_tracker(chassis.odom_tracker_right, "r", 5);
-          screen_print_tracker(chassis.odom_tracker_back, "b", 6);
-          screen_print_tracker(chassis.odom_tracker_front, "f", 7);
-        }
+      // Display all trackers that are being used
+      screen_print_tracker(chassis.odom_tracker_left, "l", 4);
+      screen_print_tracker(chassis.odom_tracker_right, "r", 5);
+      screen_print_tracker(chassis.odom_tracker_back, "b", 6);
+      screen_print_tracker(chassis.odom_tracker_front, "f", 7);
 
-        // If we're on the second blank page, print color sensor info
-        if (ez::as::page_blank_is_on(1)) {
-          double hue = colorsort.get_hue();
-          int proximity = colorsort.get_proximity();
-          std::string color = "none";
-          bool seesRed = (hue >= 0 && hue <= 30) || (hue >= 330 && hue <= 360);
-          if (seesRed) {
-            color = "red";
-          } else if (hue >= 200 && hue <= 250) {
-            color = "blue";
-          }
-          double distance = (proximity); // Map proximity to inches
-          ez::screen_print("Optical Color: " + color + "\nHue: " + util::to_string_with_precision(hue) + "\nDistance: " + util::to_string_with_precision(distance) + " in", 2);
-          // Use max proximity value (60) for detection
-          if (seesRed && proximity >= 60) {
-            ez::screen_print("LETS COLOR SORT", 3);
-            st2Intake.move_velocity(-200);  // Reverse intake if red detected and proximity is at least 60
-          } else {
-            ez::screen_print("", 3); // Clear line if not red or proximity not high enough
-          }
-        }
+      // Also print color sensor info and run color sort logic
+      double hue = colorsort.get_hue();
+      int proximity = colorsort.get_proximity();
+      std::string color = "none";
+      bool seesRed = (hue >= 0 && hue <= 30) || (hue >= 330 && hue <= 360);
+      if (seesRed) {
+        color = "red";
+      } else if (hue >= 200 && hue <= 250) {
+        color = "blue";
       }
-    }
-
-    // Remove all blank pages when connected to a comp switch
-    else {
-      if (ez::as::page_blank_amount() > 0)
-        ez::as::page_blank_remove_all();
+      double distance = (proximity); // Map proximity to inches
+      ez::screen_print("Optical Color: " + color + "\nHue: " + util::to_string_with_precision(hue) + "\nDistance: " + util::to_string_with_precision(distance) + " in", 2);
+      // Use max proximity value (60) for detection
+      if (seesRed && proximity >= 60) {
+        ez::screen_print("LETS COLOR SORT", 3);
+        st2Intake.move_velocity(-200);  // Reverse intake if red detected and proximity is at least 60
+      } else {
+        ez::screen_print("", 3); // Clear line if not red or proximity not high enough
+      }
     }
 
     pros::delay(ez::util::DELAY_TIME);
@@ -326,6 +312,12 @@ void opcontrol() {
             st1Intake.move_velocity(-200);
             st2Intake.move_velocity(-200);
           } 
+          
+          else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_A)){
+            st1Intake.move_velocity(-200);
+            st2Intake.move_velocity(200);              
+          }
+          
           else {
             st1Intake.move_velocity(0);
             st2Intake.move_velocity(0);
